@@ -513,6 +513,16 @@ impl Table {
         self.inner.as_native().map(|t| &t.dataset)
     }
 
+    /// Repair stale `__lance_frag_reuse` metadata when the backing dataset uses stable row ids.
+    ///
+    /// Returns `true` when a new dataset version was committed to remove broken metadata.
+    pub async fn repair_missing_frag_reuse_index(&self) -> Result<bool> {
+        match self.inner.as_native() {
+            Some(table) => table.repair_missing_frag_reuse_index().await,
+            None => Ok(false),
+        }
+    }
+
     /// Get the arrow [Schema] of the table.
     pub async fn schema(&self) -> Result<SchemaRef> {
         self.inner.schema().await
@@ -1264,6 +1274,18 @@ impl NativeTable {
     pub async fn open(uri: &str) -> Result<Self> {
         let name = Self::get_table_name(uri)?;
         Self::open_with_params(uri, &name, vec![], None, None, None, None).await
+    }
+
+    /// Repair stale `__lance_frag_reuse` metadata when the backing dataset uses stable row ids.
+    ///
+    /// Returns `true` when a new dataset version was committed to remove broken metadata.
+    pub async fn repair_missing_frag_reuse_index(&self) -> Result<bool> {
+        let dataset = self.dataset.get().await?;
+        let Some(repaired) = dataset.repair_missing_frag_reuse_index().await? else {
+            return Ok(false);
+        };
+        self.dataset.update(repaired);
+        Ok(true)
     }
 
     /// Opens an existing Table
